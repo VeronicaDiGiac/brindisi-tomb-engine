@@ -1,0 +1,107 @@
+// Zona progettata a mano: lungomare, scalinata e piazza delle Colonne (ispirata a Brindisi, non in scala catastale).
+// Griglia: riga 0 = nord (mare), colonna 0 = ovest. Scala di gioco: 1 settore = 2,35 m, 1 click = 0,59 m (Lara = 1,75 m).
+// Tipi: s strada/piazza, r gradino, w muro/pietra (balaustre, basamenti, banchina), e edificio (v = variante facciata), m mare.
+import { writeFileSync, mkdirSync } from 'node:fs';
+
+const LATO = 60;
+const G = Array.from({ length: LATO }, () => Array.from({ length: LATO }, () => ({ t: 'm', k: -8 })));
+const set = (r0, r1, c0, c1, cella) => {
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) G[r][c] = { ...cella };
+};
+
+const LUNGOMARE = 2;   // 1 m sul mare
+const PIAZZA = 16;     // 8 m sul mare
+
+// --- isolotto con il Monumento al Marinaio, oltre l'acqua ---
+// (isolotto con la torre rimosso su richiesta: il fronte d'acqua sarà il quartiere Casale)
+
+// --- fondale oltre il porto (segnaposto del quartiere Casale) ---
+set(0, 1, 0, 59, { t: 'e', k: 20, v: 0 });
+set(0, 1, 20, 34, { t: 'e', k: 26, v: 1 });
+
+// --- lungomare ---
+set(18, 25, 0, LATO - 1, { t: 's', k: LUNGOMARE });
+set(18, 18, 0, LATO - 1, { t: 'w', k: LUNGOMARE + 1 }); // cordolo della banchina
+// palazzi alle due estremità del lungomare: chiudono la vista ai lati
+set(19, 25, 0, 2, { t: 'e', k: 24, v: 1 });
+// scalette per uscire dall'acqua, ai due lati della banchina: gradino a 1 click sopra l'acqua, cordolo abbassato
+for (const c0 of [6, 52]) {
+  set(17, 17, c0, c0 + 1, { t: 'w', k: 1 });              // gradino che emerge dall'acqua
+  set(18, 18, c0, c0 + 1, { t: 's', k: LUNGOMARE });       // varco nel cordolo
+}
+set(19, 25, 57, 59, { t: 'e', k: 26, v: 0 });
+
+// --- scalinata: rampa invisibile (collisione) sotto il modello 3D dei gradini ---
+// ogni settore sale di 1 click da nord a sud; angoli [NO, NE, SE, SO]
+for (let i = 0; i < 14; i++) {
+  const n = LUNGOMARE + i, s = LUNGOMARE + i + 1;
+  for (let c = 22; c <= 37; c++) G[26 + i][c] = { t: 'r', k: s, a: [n, n, s, s], h: 1 };
+}
+// balaustre ai lati (1 m sopra il gradino)
+for (let i = 0; i < 14; i++) { set(26 + i, 26 + i, 21, 21, { t: 'w', k: LUNGOMARE + 3 + i }); set(26 + i, 26 + i, 38, 38, { t: 'w', k: LUNGOMARE + 3 + i }); }
+
+// --- palazzi ai lati della scalinata ---
+set(26, 39, 0, 20, { t: 'e', k: 30, v: 0 });   // palazzo ocra (ovest), 15 m
+set(26, 39, 39, 59, { t: 'e', k: 34, v: 1 });  // palazzo rosa (est), 17 m
+set(26, 29, 0, 6, { t: 'e', k: 22, v: 0 });    // corpo basso sul lungomare
+
+// --- piazza alta ---
+set(40, 59, 14, 45, { t: 's', k: PIAZZA });
+// basamento delle Colonne in cima alla scalinata
+set(41, 44, 26, 33, { t: 'w', k: PIAZZA + 2 });
+set(42, 42, 28, 28, { t: 'w', k: PIAZZA + 2 + 32, h: 1 }); // colonna intera (18,7 m = 32 click): pilastro invisibile sotto il modello 3D
+set(42, 42, 31, 31, { t: 'w', k: PIAZZA + 2 + 4, h: 1 });  // base della seconda colonna, invisibile
+
+// modelli 3D da inserire (r, c = settore; y = quota in click del piano d'appoggio)
+const modelli = [
+  { nome: 'scalinata', r: 26, c: 30, bordoNord: true, bordoOvest: true, y: LUNGOMARE }, // origine: spigolo nord, centro dei 16 settori
+  { nome: 'colonna', r: 42, c: 28, y: PIAZZA + 2 },
+  { nome: 'colonna_base', r: 42, c: 31, y: PIAZZA + 2 },
+  { nome: 'recinto', r: 43, c: 30, bordoNord: true, bordoOvest: true, y: PIAZZA + 2 }, // centro del basamento
+  // lampioni: in cima e ai piedi della scalinata, e lungo la banchina
+  { nome: 'lampione', r: 40, c: 21, y: PIAZZA }, { nome: 'lampione', r: 40, c: 38, y: PIAZZA },
+  { nome: 'lampione', r: 25, c: 21, y: LUNGOMARE }, { nome: 'lampione', r: 25, c: 38, y: LUNGOMARE },
+  { nome: 'lampione', r: 19, c: 9, y: LUNGOMARE }, { nome: 'lampione', r: 19, c: 25, y: LUNGOMARE },
+  { nome: 'lampione', r: 19, c: 34, y: LUNGOMARE }, { nome: 'lampione', r: 19, c: 50, y: LUNGOMARE },
+  // palme lungo il lungomare (la vista centrale dalla scalinata resta libera)
+  { nome: 'palma', r: 20, c: 5, y: LUNGOMARE }, { nome: 'palma', r: 20, c: 13, y: LUNGOMARE },
+  { nome: 'palma', r: 20, c: 46, y: LUNGOMARE }, { nome: 'palma', r: 20, c: 54, y: LUNGOMARE },
+  // barche a vela ormeggiate di poppa lungo la banchina (vista centrale libera; scalette a c 6-7 e 52-53)
+  ...[10, 13, 16, 19, 40, 43, 46, 49].map((c) => ({ nome: 'barca', r: 17, c, y: 0 })),
+  { nome: 'dehors', r: 22, c: 17, y: LUNGOMARE },          // bar ai piedi della scalinata, lato ovest
+  { nome: 'dehors', r: 22, c: 42, y: LUNGOMARE },          // bar ai piedi della scalinata, lato est
+
+];
+
+// --- palazzi intorno alla piazza ---
+set(40, 59, 0, 13, { t: 'e', k: PIAZZA + 22, v: 0 });   // ovest, 11 m
+set(40, 59, 46, 59, { t: 'e', k: PIAZZA + 20, v: 1 });  // est, 10 m
+set(56, 59, 14, 45, { t: 'e', k: PIAZZA + 24, v: 0 });  // fondale sud, 12 m
+
+// --- percorso di arrampicata sul lato ovest della piazza: salti da 4 click (2 m) ---
+set(50, 51, 14, 14, { t: 'w', k: PIAZZA + 4 });   // muretto
+set(50, 53, 11, 13, { t: 'e', k: PIAZZA + 8, v: 0 });  // superfetazione bassa
+set(50, 53, 8, 10, { t: 'e', k: PIAZZA + 12, v: 0 });  // terrazza
+set(50, 53, 5, 7, { t: 'e', k: PIAZZA + 16, v: 0 });   // terrazza alta
+// da qui il tetto ovest (k = PIAZZA + 22) è a 6 click: salto e presa
+
+// oggetti già pronti del wad di Tomb Engine (id dal catalogo Catalogs/Engines/TombEngine/Moveables.xml)
+const oggetti = [
+  { nome: 'SPEEDBOAT', tipo: 55, r: 12, c: 30, y: 0, rot: 180 }, // motoscafo nel porto, davanti alla scalinata
+];
+
+const partenza = { r: 24, c: 29 }; // sul lungomare, ai piedi della scalinata, guardando a sud
+
+// settori di strada: angoli piatti (formato atteso dal costruttore)
+for (const riga of G) for (const s of riga) if ((s.t === 's' || s.t === 'r') && !s.a) s.a = [s.k, s.k, s.k, s.k];
+
+const lettere = 'ABCDEFGH', STANZA = 20, stanze = [];
+for (let sr = 0; sr < LATO / STANZA; sr++) for (let sc = 0; sc < LATO / STANZA; sc++) stanze.push({ nome: `${lettere[sr]}${sc + 1}`, riga: sr, colonna: sc });
+
+mkdirSync('public/griglia', { recursive: true });
+writeFileSync('public/griglia/zona-colonne.json', JSON.stringify({
+  fonte: 'Progetto a mano ispirato a Brindisi', lato: LATO, metriSettore: 2, metriClick: 0.5, settoriPerStanza: STANZA,
+  stanze, partenza, modelli, oggetti, settori: G,
+}));
+const conta = {}; for (const s of G.flat()) conta[s.t] = (conta[s.t] || 0) + 1;
+console.log('Zona Colonne:', LATO + '×' + LATO, 'settori', conta);

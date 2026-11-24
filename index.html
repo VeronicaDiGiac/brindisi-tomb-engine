@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Brindisi Poly</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9fc9e8; font-family: system-ui, sans-serif; }
+    #hud { position: fixed; top: 12px; left: 12px; color: #fff; text-shadow: 0 1px 3px #0008; font-size: 14px; line-height: 1.5; pointer-events: none; }
+    #avvio { position: fixed; inset: 0; display: grid; place-items: center; background: #0006; color: #fff; font-size: 20px; cursor: pointer; text-align: center; }
+    #crediti { position: fixed; bottom: 6px; right: 10px; color: #fff; font-size: 12px; text-shadow: 0 1px 2px #000a; }
+  </style>
+</head>
+<body>
+  <div id="hud">WASD muoviti · Spazio salta · Shift corri<br>Spingi contro un muro basso per arrampicarti</div>
+  <div id="avvio">Caricamento di Brindisi…</div>
+  <div id="crediti">Dati mappa © OpenStreetMap contributors (ODbL)</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

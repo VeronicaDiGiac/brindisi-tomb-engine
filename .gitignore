@@ -1,0 +1,11 @@
+node_modules
+dist
+# motore Tomb Engine: si ricrea da TombIDE, non va ridistribuito
+gioco/
+# compilazioni .NET
+bin/
+obj/
+# copie di sicurezza e file temporanei
+*.bak
+*.backup_*
+*.tmp

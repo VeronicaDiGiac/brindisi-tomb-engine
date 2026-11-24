@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Brindisi – pianta a settori per Tomb Editor</title>
+<style>
+  :root { --carta: #f6f1e7; --inchiostro: #2b2620; --tenue: #7a7064; --bordo: #d8cfbf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--carta); color: var(--inchiostro); }
+  header { padding: 20px 28px 8px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--tenue); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 12px 28px 28px; }
+  #tela { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--bordo); background: #fff; cursor: crosshair; }
+  aside { display: flex; flex-direction: column; gap: 16px; }
+  .scheda { background: #fff; border: 1px solid var(--bordo); border-radius: 8px; padding: 14px 16px; }
+  .scheda h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--tenue); margin: 0 0 8px; }
+  #info { font-variant-numeric: tabular-nums; min-height: 5.5em; }
+  #info b { font-size: 18px; }
+  .legenda { display: grid; grid-template-columns: 18px 1fr; gap: 6px 10px; align-items: center; }
+  .legenda i { width: 18px; height: 14px; border-radius: 3px; display: block; }
+  ol { margin: 0; padding-left: 20px; }
+  ol li { margin-bottom: 6px; }
+  code { background: #efe8da; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Brindisi in settori Tomb Raider</h1>
+  <p id="sotto">Caricamento…</p>
+</header>
+<main>
+  <canvas id="tela"></canvas>
+  <aside>
+    <div class="scheda">
+      <h2>Settore sotto il cursore</h2>
+      <div id="info">Passa il mouse sulla pianta.</div>
+    </div>
+    <div class="scheda">
+      <h2>Legenda</h2>
+      <div class="legenda">
+        <i style="background:#3f86b8"></i><span>Mare (pavimento a −4 click)</span>
+        <i style="background:#cdbf9f"></i><span>Strada / piazza (0 click)</span>
+        <i style="background:linear-gradient(90deg,#e9d6ae,#8a5a3a)"></i><span>Edificio, più scuro = più alto</span>
+        <i style="border:2px solid #c0392b"></i><span>Confine di stanza</span>
+      </div>
+    </div>
+    <div class="scheda">
+      <h2>Come usarla in Tomb Editor</h2>
+      <ol>
+        <li>Crea una stanza per ogni riquadro rosso (A1, A2…), della stessa misura in settori, e mettile affiancate.</li>
+        <li>In ogni stanza seleziona i settori di un edificio e alza il pavimento del numero di click indicato.</li>
+        <li>Abbassa i settori del mare e marca quella stanza come acqua.</li>
+        <li>Collega le stanze con i portali sui bordi in comune.</li>
+        <li>Importa <code id="nomeobj">brindisi_griglia.obj</code> in <i>Level settings → Imported geometry</i> per vedere le facciate vere come guida.</li>
+      </ol>
+    </div>
+  </aside>
+</main>
+<script>
+const COL = { m: '#3f86b8', s: '#cdbf9f' };
+const marrone = (k, max) => {
+  const t = Math.min(k / Math.max(max, 1), 1);
+  const a = [233, 214, 174], b = [138, 90, 58];
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
+};
+fetch('griglia.json').then(r => r.json()).then(g => {
+  const P = 10, N = g.lato, tela = document.getElementById('tela'), ctx = tela.getContext('2d');
+  tela.width = tela.height = N * P;
+  const maxK = Math.max(...g.settori.flat().map(s => s.k));
+  document.getElementById('sotto').textContent =
+    `${N}×${N} settori (${N * g.metriSettore} m per lato) attorno a ${g.centro.lat}, ${g.centro.lon} · ` +
+    `1 settore = ${g.metriSettore} m · 1 click = ${g.metriClick} m · ${g.stanze.length} stanze da ${g.settoriPerStanza}×${g.settoriPerStanza}`;
+  document.getElementById('nomeobj').textContent = `brindisi_griglia_${N}.obj`;
+  g.settori.forEach((riga, r) => riga.forEach((s, c) => {
+    ctx.fillStyle = s.t === 'e' ? marrone(s.k, maxK) : COL[s.t];
+    ctx.fillRect(c * P, r * P, P, P);
+  }));
+  ctx.strokeStyle = 'rgba(0,0,0,.08)';
+  for (let i = 0; i <= N; i++) {
+    ctx.beginPath(); ctx.moveTo(i * P, 0); ctx.lineTo(i * P, N * P); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * P); ctx.lineTo(N * P, i * P); ctx.stroke();
+  }
+  ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2; ctx.font = 'bold 14px system-ui'; ctx.fillStyle = '#c0392b';
+  for (const st of g.stanze) {
+    const S = g.settoriPerStanza * P;
+    ctx.strokeRect(st.colonna * S, st.riga * S, S, S);
+    ctx.fillText(st.nome, st.colonna * S + 6, st.riga * S + 18);
+  }
+  tela.addEventListener('mousemove', e => {
+    const k = tela.width / tela.getBoundingClientRect().width;
+    const c = Math.floor(e.offsetX * k / P), r = Math.floor(e.offsetY * k / P);
+    if (r < 0 || c < 0 || r >= N || c >= N) return;
+    const s = g.settori[r][c], S = g.settoriPerStanza;
+    const st = g.stanze.find(x => x.riga === Math.floor(r / S) && x.colonna === Math.floor(c / S));
+    const tipo = { m: 'Mare', s: 'Strada / piazza', e: 'Edificio' }[s.t];
+    document.getElementById('info').innerHTML =
+      `<b>${tipo}${s.n ? ' – ' + s.n : ''}</b><br>Stanza <b>${st.nome}</b>, settore X ${c % S}, Z ${r % S}<br>` +
+      `Pavimento: <b>${s.k} click</b> (${(s.k * g.metriClick).toFixed(1)} m)<br>Soffitto stanza consigliato: ${st.soffittoClick} click`;
+  });
+});
+</script>
+</body>
+</html>

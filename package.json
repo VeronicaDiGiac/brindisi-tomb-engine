@@ -1,0 +1,20 @@
+{
+  "name": "brindisi-poly",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dati": "node scripts/scarica-osm.mjs",
+    "obj": "node scripts/esporta-obj.mjs",
+    "griglia": "node scripts/griglia-tr.mjs",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "three-mesh-bvh": "^0.8.3"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
