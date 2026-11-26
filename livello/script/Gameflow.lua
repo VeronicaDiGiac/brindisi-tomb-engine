@@ -64,7 +64,7 @@ Brindisi.ambientTrack = "110"
 -- Cielo mediterraneo (al posto dell'orizzonte viola predefinito)
 Brindisi.horizon1.enabled = true -- senza orizzonte il cielo resta nero: lo teniamo finché non c'è un orizzonte nostro
 Brindisi.lensFlare = TEN.Flow.LensFlare(12, 150, TEN.Color(255, 186, 110))
-Brindisi.fog = TEN.Flow.Fog(TEN.Color(232, 168, 118), 30, 100)
+Brindisi.fog = TEN.Flow.Fog(TEN.Color(232, 168, 118), 70, 220) -- più lontana: il monumento è a circa 80 settori
 Brindisi.levelFile = "Data\\Brindisi.ten"
 Brindisi.loadScreenFile = "Screens\\loading.png"
 

@@ -13,6 +13,7 @@ static class Modelli {
     public List<Vector3> V = new(); public List<Vector2> T = new(); public List<int[]> F = new();
     public List<float> Luce = new();
     public bool Ombreggia; // se vero, ogni vertice riceve un valore di luce calcolato qui
+    public float Contrasto = 0.68f, Base = 0.42f, Scala = 1f; // luce = (Base + Contrasto * sole) * Scala
     static readonly Vector3 Sole = Vector3.Normalize(new Vector3(-0.55f, 0.42f, -0.72f)); // sole basso da sud-ovest
     void Colora(Vector3 a, Vector3 b, Vector3 d, params Vector3[] punti) {
       var n = Vector3.Cross(b - a, d - a); n = n.LengthSquared() > 0 ? Vector3.Normalize(n) : Vector3.UnitY;
@@ -20,7 +21,7 @@ static class Modelli {
       foreach (var p in punti) {
         float contatto = p.Y < 1.2f ? 0.72f + 0.28f * Math.Clamp(p.Y / 1.2f, 0, 1) : 1f;   // base più scura
         if (n.Y < -0.5f) contatto *= 0.7f;                                                  // facce rivolte in basso
-        Luce.Add(Math.Clamp((0.42f + 0.68f * diretta) * contatto, 0.25f, 1.1f));
+        Luce.Add(Math.Clamp((Base + Contrasto * diretta) * contatto * Scala, 0.12f, 1.1f));
       }
     }
     public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) {
@@ -117,6 +118,28 @@ static class Modelli {
       var p = new[] { new Vector3(cx - h, yb, cz - h), new Vector3(cx + h, yb, cz - h), new Vector3(cx + h, yb, cz + h), new Vector3(cx - h, yb, cz + h) };
       for (int i = 0; i < 4; i++) { var a = p[i]; var b = p[(i + 1) % 4]; QuadR(a, b, c, c, 11, true); QuadR(a, b, b - new Vector3(0, 0.12f, 0), a - new Vector3(0, 0.12f, 0), 11, true); }
     }
+    // ancora di ferro stilizzata, alta h, centrata in (cx, cz), fusto lungo Y, ceppo lungo X
+    public void Ancora(float cx, float cz, float y0, float h) {
+      var basso = new Vector3(cx, y0 + h * 0.12f, cz); var alto = new Vector3(cx, y0 + h, cz);
+      Trave(new(cx, y0, cz), alto, h * 0.07f, 0);                                                 // fusto
+      Trave(new(cx - h * 0.28f, y0 + h * 0.8f, cz), new(cx + h * 0.28f, y0 + h * 0.8f, cz), h * 0.06f, 0); // ceppo
+      Trave(alto, alto + new Vector3(0, h * 0.1f, 0), h * 0.12f, 0);                              // anello
+      foreach (var lato in new[] { -1f, 1f }) {                                                    // marre curve
+        var gomito = basso + new Vector3(lato * h * 0.22f, h * 0.02f, 0);
+        var punta = basso + new Vector3(lato * h * 0.36f, h * 0.24f, 0);
+        Trave(basso, gomito, h * 0.07f, 0); Trave(gomito, punta, h * 0.06f, 0);
+        Trave(punta, punta + new Vector3(-lato * h * 0.06f, h * 0.06f, 0), h * 0.09f, 0);          // patta
+      }
+    }
+    public void Disco(Vector3 c, float r, float h, int reg, int lati = 10) {
+      var (u0, v0, u1, v1) = Reg(reg);
+      Vector3 P(float y, int i) { double a = 2 * Math.PI * i / lati; return c + new Vector3(r * (float)Math.Cos(a), y, r * (float)Math.Sin(a)); }
+      for (int i = 0; i < lati; i++) {
+        QuadUV(P(0, i), P(0, i + 1), P(h, i + 1), P(h, i), u0, v0, u1, v1);                        // fianco
+        QuadUV(c + new Vector3(0, h, 0), P(h, i + 1), P(h, i), P(h, i), u0, v0, u1, v1);           // sopra
+        QuadUV(c, P(0, i), P(0, i + 1), P(0, i + 1), u0, v0, u1, v1);                              // sotto
+      }
+    }
     public void Tavolino(float cx, float cz, int stoffa) {
       BoxR(cx - 0.4f, 0.70f, cz - 0.4f, cx + 0.4f, 0.74f, cz + 0.4f, 4);  // piano in marmo
       BoxR(cx - 0.04f, 0.04f, cz - 0.04f, cx + 0.04f, 0.70f, cz + 0.04f, 0); // gamba
@@ -130,6 +153,27 @@ static class Modelli {
         BoxR(bx - 0.02f, 0.47f, cz - 0.21f, bx + 0.02f, 0.9f, cz + 0.21f, 1);       // schienale
       }
       Ombrellone(cx, cz, 2.6f, 2.0f, 2.55f, stoffa);
+    }
+    // superficie tassellata tra due bordi orizzontali che variano con l'altezza: a(y) -> b(y) è la direzione u (normale = u x su)
+    public void Banda(Func<float, Vector3> a, Func<float, Vector3> b, float y0, float y1, float passo = 2.354f) {
+      int ny = Math.Max(1, (int)MathF.Ceiling((y1 - y0) / passo));
+      for (int j = 0; j < ny; j++) {
+        float ya = y0 + (y1 - y0) * j / ny, yb = y0 + (y1 - y0) * (j + 1) / ny;
+        var a0 = a(ya); var b0 = b(ya); var a1 = a(yb); var b1 = b(yb);
+        int nu = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(a0, b0) / passo));
+        for (int i = 0; i < nu; i++) {
+          float ua = (float)i / nu, ub = (float)(i + 1) / nu;
+          QuadUV(Vector3.Lerp(a0, b0, ua), Vector3.Lerp(a0, b0, ub), Vector3.Lerp(a1, b1, ub), Vector3.Lerp(a1, b1, ua), 0.02f, 0.02f, 0.98f, 0.98f);
+        }
+      }
+    }
+    // scatola che sporge verso sud (-Z) da un fronte: facce fronte, fianchi, sopra e sotto, tassellate
+    public void Sporgenza(float x0, float x1, float y0, float y1, float zMuro, float zFronte) {
+      Banda(y => new(x1, y, zFronte), y => new(x0, y, zFronte), y0, y1);         // fronte (normale -Z)
+      Banda(y => new(x1, y, zMuro), y => new(x1, y, zFronte), y0, y1);           // fianco est (+X)
+      Banda(y => new(x0, y, zFronte), y => new(x0, y, zMuro), y0, y1);           // fianco ovest (-X)
+      Quad(new(x0, y1, zMuro), new(x1, y1, zMuro), new(x1, y1, zFronte), new(x0, y1, zFronte));   // sopra
+      Quad(new(x0, y0, zFronte), new(x1, y0, zFronte), new(x1, y0, zMuro), new(x0, y0, zMuro));   // sotto
     }
     public void Box(float x0, float y0, float z0, float x1, float y1, float z1) {
       Quad(new(x0, y0, z1), new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1));   // faccia inferiore: niente buchi visti dal basso
@@ -265,6 +309,135 @@ static class Modelli {
         Tratto(1.2f, hz, hx, hz);            // nord, a destra del varco
         break;
       }
+      case "monumento": { // Monumento al Marinaio: torre a timone di circa 53 m, porta aperta alla base, nicchia in cima
+        // origine: centro del fronte (lato sud) a livello del piazzale; la torre va verso nord (+Z)
+        m = new Mesh(METRO) { Texture = "tufo.png", Ombreggia = true, Base = 0.8f, Contrasto = 0.12f, Scala = 0.5f }; // luce normale (0,5 = colore vero della texture), quasi uniforme
+        const float S = 2.354f, H = 53.4f, YC = 46f;                 // settore, altezza, inizio testata
+        float zf = -0.15f;                                            // fronte, appena davanti ai pilastri di collisione
+        const float YT = 40 * 256f / 435f;                                            // quota della terrazza del bastione sul piazzale (circa 23,5 m)
+        // fino alla terrazza la torre è piena quanto i pilastri di collisione; sopra si assottiglia e il dorso rientra come la pala di un timone
+        float W(float y) => y < YT ? 4.86f : y < YC ? 4.86f - (4.86f - 3.3f) * (y - YT) / (YC - YT) : 3.5f;
+        float ZB(float y) => y < YT ? 4 * S + 0.15f : 4 * S + 0.15f - 4.2f * MathF.Pow((y - YT) / (H - YT), 1.5f);
+        float porta = S, altPorta = 4.1f;                                               // porta larga 2 settori (±2,35 m), alta 4,1 m
+        float nX = 1.3f, n0 = 47.5f, n1 = 51.5f, nProf = 1.8f;                         // nicchia della Madonna (vuota per ora)
+        // fronte: tre fasce, con i buchi della porta e della nicchia
+        m.Banda(y => new(W(y), y, zf), y => new(porta, y, zf), 0, altPorta);
+        m.Banda(y => new(-porta, y, zf), y => new(-W(y), y, zf), 0, altPorta);
+        m.Banda(y => new(W(y), y, zf), y => new(-W(y), y, zf), altPorta, n0);
+        m.Banda(y => new(W(y), y, zf), y => new(nX, y, zf), n0, n1);
+        m.Banda(y => new(-nX, y, zf), y => new(-W(y), y, zf), n0, n1);
+        m.Banda(y => new(W(y), y, zf), y => new(-W(y), y, zf), n1, H);
+        // dorso e fianchi
+        m.Banda(y => new(-W(y), y, ZB(y)), y => new(W(y), y, ZB(y)), 0, H);
+        m.Banda(y => new(W(y), y, ZB(y)), y => new(W(y), y, zf), 0, H);
+        m.Banda(y => new(-W(y), y, zf), y => new(-W(y), y, ZB(y)), 0, H);
+        // sommità
+        m.Quad(new(-W(H), H, ZB(H)), new(W(H), H, ZB(H)), new(W(H), H, zf), new(-W(H), H, zf));
+        // nicchia: fondo, pavimento, soffitto, fianchi (rivolti verso l'apertura)
+        float zn = zf + nProf;
+        m.Banda(y => new(nX, y, zn), y => new(-nX, y, zn), n0, n1);
+        m.Quad(new(-nX, n0, zn), new(nX, n0, zn), new(nX, n0, zf), new(-nX, n0, zf));
+        m.Quad(new(-nX, n1, zf), new(nX, n1, zf), new(nX, n1, zn), new(-nX, n1, zn));
+        m.Banda(y => new(-nX, y, zn), y => new(-nX, y, zf), n0, n1);
+        m.Banda(y => new(nX, y, zf), y => new(nX, y, zn), n0, n1);
+        // incavo verticale del fronte: due lesene ai lati del centro
+        m.Sporgenza(-1.5f, -0.85f, 7f, 44.5f, zf, zf - 0.45f);
+        m.Sporgenza(0.85f, 1.5f, 7f, 44.5f, zf, zf - 0.45f);
+        // cornice della porta, lapide e marcapiano della testata
+        m.Sporgenza(-porta - 0.45f, -porta, 0f, altPorta + 0.6f, zf, zf - 0.35f);
+        m.Sporgenza(porta, porta + 0.45f, 0f, altPorta + 0.6f, zf, zf - 0.35f);
+        m.Sporgenza(-porta - 0.45f, porta + 0.45f, altPorta, altPorta + 0.6f, zf, zf - 0.35f);
+        m.Sporgenza(-1.3f, 1.3f, 5.6f, 6.9f, zf, zf - 0.12f);                            // lapide sopra la porta
+        m.Sporgenza(-W(YC) - 0.3f, W(YC) + 0.3f, YC - 0.5f, YC, zf, zf - 0.4f);          // marcapiano della testata
+        m.Sporgenza(-nX - 0.3f, nX + 0.3f, n0 - 0.4f, n0, zf, zf - 0.5f);                 // davanzale della nicchia
+        m.Box(-W(0) - 0.35f, YT - 0.3f, zf - 0.35f, W(0) + 0.35f, YT + 0.55f, 4 * S + 0.5f); // cornice all'attacco con la terrazza: chiude il bordo
+        break;
+      }
+      case "scala_laterale": { // 3 settori di larghezza, 20 di lunghezza, 40 click di dislivello (circa 24 m), 100 gradini (23 x 47 cm)
+        m = new Mesh(1f) { Texture = "pietra_modelli.png" };
+        int n = 100; float larg = 3 * 1024f, lung = 20 * 1024f, alt = 40 * 256f;
+        float alzata = alt / n, pedata = lung / n, x0 = -larg / 2;
+        for (int i = 0; i < n; i++) {
+          // abbassata di mezza alzata rispetto alla rampa di collisione; l'ultimo gradino a filo della terrazza
+          float za = i * pedata, zb = (i + 1) * pedata, ya = Math.Max(0, i * alzata - alzata / 2), yb = (i + 1) * alzata - alzata / 2;
+          if (i == n - 1) yb = alt;
+          for (int k = 0; k < 3; k++) {
+            float xa = x0 + k * 1024f, xb = xa + 1024f;
+            m.Quad(new(xa, yb, za), new(xa, yb, zb), new(xb, yb, zb), new(xb, yb, za));   // pedata (verso l'alto)
+            m.Quad(new(xb, ya, za), new(xa, ya, za), new(xa, yb, za), new(xb, yb, za));   // alzata, rivolta a sud
+          }
+          m.Quad(new(x0, 0, za), new(x0, 0, zb), new(x0, yb, zb), new(x0, yb, za));       // fianco ovest
+          m.Quad(new(-x0, 0, zb), new(-x0, 0, za), new(-x0, yb, za), new(-x0, yb, zb));   // fianco est
+        }
+        break;
+      }
+      case "memoriale": { // lastra commemorativa: rosa dei venti, quattro ancore agli angoli unite da catene
+        m = new Mesh(METRO) { Texture = "arredo.png" };
+        const float L2 = 2.8f;
+        m.BoxR(-L2, 0, -L2, L2, 0.22f, L2, 7);                                          // lastra
+        m.BoxR(-L2 + 0.35f, 0.22f, -L2 + 0.35f, L2 - 0.35f, 0.26f, L2 - 0.35f, 4);      // specchio in marmo
+        for (int i = 0; i < 8; i++) {                                                     // rosa dei venti a 8 punte
+          float a = MathF.PI * i / 4, lung = i % 2 == 0 ? 2.1f : 1.3f, larg = 0.28f;
+          var dir = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); var lat = new Vector3(-dir.Z, 0, dir.X) * larg;
+          var c0 = new Vector3(0, 0.27f, 0); var p = dir * lung + new Vector3(0, 0.27f, 0);
+          m.QuadR(c0 + lat, p, p, c0 - lat, 15, true);
+        }
+        m.BoxR(-0.45f, 0.26f, -0.45f, 0.45f, 0.32f, 0.45f, 15);                          // disco centrale
+        var angoli = new[] { new Vector2(-L2 - 0.4f, -L2 - 0.4f), new Vector2(L2 + 0.4f, -L2 - 0.4f), new Vector2(L2 + 0.4f, L2 + 0.4f), new Vector2(-L2 - 0.4f, L2 + 0.4f) };
+        foreach (var q in angoli) { m.BoxR(q.X - 0.35f, 0, q.Y - 0.35f, q.X + 0.35f, 0.35f, q.Y + 0.35f, 7); m.Ancora(q.X, q.Y, 0.35f, 1.3f); }
+        for (int i = 0; i < 4; i++) {                                                     // catene che pendono tra le ancore
+          var a = angoli[i]; var b = angoli[(i + 1) % 4];
+          int n = 10; Vector3 prev = new(a.X, 1.35f, a.Y);
+          for (int k = 1; k <= n; k++) {
+            float t = (float)k / n; var p = Vector2.Lerp(a, b, t);
+            var cur = new Vector3(p.X, 1.35f - 0.55f * 4 * t * (1 - t), p.Y);
+            m.Trave(prev, cur, 0.06f, 0); prev = cur;
+          }
+        }
+        break;
+      }
+      case "loggia": { // quattro archi a tutto sesto addossati al fronte del bastione; origine al centro, fronte del muro a z = 0
+        m = new Mesh(METRO) { Texture = "tufo.png", Ombreggia = true, Base = 0.8f, Contrasto = 0.12f, Scala = 0.5f };
+        const int archi = 4; const float luce = 2.0f, pil = 0.9f, imposta = 4.2f, sporgenza = 0.9f;
+        float largTot = archi * luce + (archi + 1) * pil, x0 = -largTot / 2, alto = imposta + luce / 2 + 1.4f, zf = -sporgenza;
+        for (int k = 0; k <= archi; k++) {                                             // pilastri
+          float xa = x0 + k * (luce + pil);
+          m.Sporgenza(xa, xa + pil, 0, imposta, 0, zf);
+        }
+        for (int k = 0; k < archi; k++) {                                              // archi e riempimento sopra
+          float xa = x0 + pil + k * (luce + pil), xc = xa + luce / 2, r = luce / 2;
+          const int seg = 6;
+          for (int s = 0; s < seg; s++) {
+            double a0 = Math.PI * s / seg, a1 = Math.PI * (s + 1) / seg;
+            var p0 = new Vector2(xc + r * (float)Math.Cos(a0), imposta + r * (float)Math.Sin(a0));
+            var p1 = new Vector2(xc + r * (float)Math.Cos(a1), imposta + r * (float)Math.Sin(a1));
+            // pennacchio: dall'arco fino alla trabeazione (fronte, normale -Z)
+            m.Quad(new(p0.X, p0.Y, zf), new(p1.X, p1.Y, zf), new(p1.X, alto, zf), new(p0.X, alto, zf));
+            // intradosso dell'arco (rivolto verso il basso, dentro il vano)
+            m.Quad(new(p1.X, p1.Y, zf), new(p0.X, p0.Y, zf), new(p0.X, p0.Y, 0), new(p1.X, p1.Y, 0));
+          }
+          m.Quad(new(xa + luce, imposta, zf), new(xa + luce, alto, zf), new(xa + luce, alto, zf), new(xa + luce, imposta, zf)); // chiusura
+        }
+        m.Sporgenza(x0 - 0.2f, -x0 + 0.2f, alto, alto + 0.6f, 0, zf - 0.2f);             // trabeazione
+        m.Sporgenza(x0, -x0, alto + 0.6f, alto + 1.4f, 0, zf + 0.3f);                    // parapetto
+        break;
+      }
+      case "pino": { // pino marittimo: tronco inclinato e chioma a ombrello
+        m = new Mesh(METRO) { Texture = "arredo.png" };
+        var cima = new Vector3(1.1f, 9.5f, 0.4f);
+        m.Trave(new(0, 0, 0), new(0.4f, 5f, 0.15f), 0.5f, 8);
+        m.Trave(new(0.4f, 5f, 0.15f), cima, 0.38f, 8);
+        m.Trave(new(0.6f, 7.5f, 0.2f), new(-1.4f, 9.2f, -0.6f), 0.22f, 8);             // ramo
+        m.Disco(cima + new Vector3(0, -0.3f, 0), 4.2f, 1.3f, 9, 12);                    // chioma
+        m.Disco(cima + new Vector3(-0.5f, 0.9f, 0.3f), 3.0f, 0.9f, 9, 10);
+        m.Disco(new Vector3(-1.8f, 8.7f, -0.8f), 2.4f, 0.9f, 9, 9);                     // ciuffo laterale
+        break;
+      }
+      case "ancora_grande": // ancora decorativa sul bastione
+        m = new Mesh(METRO) { Texture = "arredo.png" };
+        m.BoxR(-0.7f, 0, -0.7f, 0.7f, 0.5f, 0.7f, 7);
+        m.Ancora(0, 0, 0.5f, 3.2f);
+        break;
       case "lampione": { // lampione in ghisa a tre bracci su piedistallo di pietra (circa 5,6 m)
         m = new Mesh(METRO) { Texture = "arredo.png" };
         m.BoxR(-0.45f, 0f, -0.45f, 0.45f, 0.85f, 0.45f, 7);          // piedistallo
@@ -355,16 +528,38 @@ static class Modelli {
     bmp.Save(png, ImageFormat.Png);
     DisegnaMarmo(Path.Combine(Path.GetDirectoryName(png), "marmo_colonna.png"));
     DisegnaArredo(Path.Combine(Path.GetDirectoryName(png), "arredo.png"));
+    DisegnaTufo(Path.Combine(Path.GetDirectoryName(png), "tufo.png"));
   }
 
   // marmo chiaro con venature grigie e un po' di usura (originale)
+  // tufo/carparo: conci grandi color miele, fughe chiare, un po' di usura
+  static void DisegnaTufo(string png) {
+    // tufo a mattoncini: conci piccoli (circa 30 x 60 cm), ognuno con un tono suo, fughe di malta scure e ben visibili
+    var rnd = new Random(1933);
+    using var bmp = new Bitmap(128, 128, PixelFormat.Format32bppArgb);
+    const int hC = 16, wC = 32;
+    var tono = new int[128 / hC, 128 / wC + 1];
+    for (int r = 0; r < tono.GetLength(0); r++) for (int c = 0; c < tono.GetLength(1); c++) tono[r, c] = rnd.Next(-16, 17);
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
+      int riga = y / hC, sfas = (riga % 2) * (wC / 2), col = (x + sfas) / wC;
+      bool fuga = y % hC < 2 || (x + sfas) % wC < 2;
+      int d = rnd.Next(-7, 8), t = tono[riga, col % tono.GetLength(1)];
+      int r0 = fuga ? 148 : 208 + t + d, g0 = fuga ? 126 : 172 + t + d, b0 = fuga ? 96 : 122 + t + d;
+      if (!fuga && rnd.Next(100) < 4) { r0 -= 22; g0 -= 22; b0 -= 18; }              // piccoli fori del tufo
+      if (!fuga && y % hC == 2) { r0 += 10; g0 += 10; b0 += 8; }                      // spigolo alto del concio, più chiaro
+      bmp.SetPixel(x, y, Color.FromArgb(Math.Clamp(r0, 0, 255), Math.Clamp(g0, 0, 255), Math.Clamp(b0, 0, 255)));
+    }
+    bmp.Save(png, ImageFormat.Png);
+  }
+
+
   // atlante dell'arredo 4x4: 0 ferro, 1 legno, 2 tela crema, 3 tela terracotta, 4 marmo del tavolo, 5 ferro dei pali
   static void DisegnaArredo(string png) {
     var rnd = new Random(77);
     using var bmp = new Bitmap(128, 128, PixelFormat.Format32bppArgb);
     Color[] base_ = { Color.FromArgb(46, 44, 42), Color.FromArgb(120, 82, 52), Color.FromArgb(238, 228, 206), Color.FromArgb(184, 86, 58), Color.FromArgb(224, 220, 210), Color.FromArgb(58, 56, 54),
                       Color.FromArgb(255, 244, 214), Color.FromArgb(212, 196, 160), Color.FromArgb(112, 92, 70), Color.FromArgb(70, 112, 52), Color.FromArgb(150, 122, 78),
-                      Color.FromArgb(246, 243, 234), Color.FromArgb(46, 88, 162), Color.FromArgb(234, 232, 226), Color.FromArgb(176, 180, 184) };
+                      Color.FromArgb(246, 243, 234), Color.FromArgb(46, 88, 162), Color.FromArgb(234, 232, 226), Color.FromArgb(176, 180, 184), Color.FromArgb(96, 74, 46) };
     for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
       int r = (y / 32) * 4 + x / 32; var c = r < base_.Length ? base_[r] : Color.FromArgb(120, 120, 120);
       int d = rnd.Next(-5, 6);

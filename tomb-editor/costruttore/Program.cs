@@ -16,21 +16,23 @@ Costruttore.Esegui(args[0], args[1], args[2]);
 static class Costruttore {
   const int CLICK = 256, ACQUA = 8, MARGINE = 12, T = 128;
   // Tomb Engine non ha limiti di dimensione delle stanze: una sola stanza grande quanto la zona (niente confini tra stanze)
-  static int N = 20, L = 22;
+  static int NX = 20, NZ = 20, LX = 22, LZ = 22;
   const int PX_CLICK = 16;           // pixel di texture per click di parete (32 px al metro)
   const int ALTEZZA_STRISCIA = 2048; // 128 click = 64 m
   enum Tile { Lastricato, Pietra, Tetto, Fondale, Gradino, Banchina, FacciataOcra, FacciataRosa, Muro }
   enum Striscia { FacciataOcra, FacciataRosa, Pietra }
-  record Cella(string t, int k, int[] a, int v, bool h);
+  record Cella(string t, int k, int[] a, int v, bool h, int ct);
 
   public static void Esegui(string grigliaPath, string riferimento, string uscita) {
     var g = JsonDocument.Parse(File.ReadAllText(grigliaPath)).RootElement;
-    int lato = g.GetProperty("lato").GetInt32();
+    int latoX = g.GetProperty("lato").GetInt32();
+    int latoZ = g.TryGetProperty("righe", out var rg) ? rg.GetInt32() : latoX;
     var S = g.GetProperty("settori").EnumerateArray().Select(r => r.EnumerateArray().Select(s => new Cella(
       s.GetProperty("t").GetString(), s.GetProperty("k").GetInt32(),
       s.TryGetProperty("a", out var a) ? a.EnumerateArray().Select(v => v.GetInt32()).ToArray() : null,
-      s.TryGetProperty("v", out var v) ? v.GetInt32() : 0, s.TryGetProperty("h", out var hh) && hh.GetInt32() == 1)).ToArray()).ToArray();
-    N = lato; L = N + 2;
+      s.TryGetProperty("v", out var v) ? v.GetInt32() : 0, s.TryGetProperty("h", out var hh) && hh.GetInt32() == 1,
+      s.TryGetProperty("ct", out var ct) ? ct.GetInt32() : -1)).ToArray()).ToArray();
+    NX = latoX; NZ = latoZ; LX = NX + 2; LZ = NZ + 2;
     int nS = 1;
 
     var vecchio = Prj2Loader.LoadFromPrj2(riferimento, null, CancellationToken.None, new Prj2Loader.Settings());
@@ -44,6 +46,9 @@ static class Costruttore {
       p.SetValue(lv.Settings, p.GetValue(vecchio.Settings));
     lv.Settings.SoundCatalogs.AddRange(vecchio.Settings.SoundCatalogs);
     lv.Settings.WadSoundPaths.Clear(); lv.Settings.WadSoundPaths.AddRange(vecchio.Settings.WadSoundPaths);
+    // i campioni audio del progetto TombIDE stanno nelle sottocartelle Sounds\TEN, TR4, ...: senza questi percorsi il livello è muto
+    foreach (var sotto in new[] { "TEN", "TR4", "TR5", "TR3", "TR2", "TR1" })
+      lv.Settings.WadSoundPaths.Insert(0, new WadSoundPath(@"$(LevelDirectory)\..\..\Sounds\" + sotto));
     lv.Settings.SelectedSounds.Clear(); lv.Settings.SelectedSounds.AddRange(vecchio.Settings.SelectedSounds);
     lv.Settings.AutoAssignSoundsIfNoSelection = vecchio.Settings.AutoAssignSoundsIfNoSelection;
     lv.Settings.LevelFilePath = Path.GetFullPath(uscita);
@@ -66,7 +71,7 @@ static class Costruttore {
     lv.Settings.Textures.Add(texPav);
 
     var facce = Enum.GetValues<SectorFace>().Where(f => f.ToString().StartsWith("Wall_")).ToArray();
-    Cella C(int sr, int sc, int x, int z) { int c = sc * N + (x - 1), r = sr * N + (N - z); return (c >= 0 && r >= 0 && c < lato && r < lato) ? S[r][c] : null; }
+    Cella C(int sr, int sc, int x, int z) { int c = x - 1, r = NZ - z; return (c >= 0 && r >= 0 && c < latoX && r < latoZ) ? S[r][c] : null; }
     int Quota(Cella c) => c == null ? 0 : c.t == "m" ? 0 : (c.a?.Max() ?? c.k);
     void Piano(Sector s, int[] h) { s.Floor.XnZp = h[0] * CLICK; s.Floor.XpZp = h[1] * CLICK; s.Floor.XpZn = h[2] * CLICK; s.Floor.XnZn = h[3] * CLICK; }
     void Cielo(Sector s, int h) { s.Ceiling.XnZp = s.Ceiling.XpZp = s.Ceiling.XpZn = s.Ceiling.XnZn = h; }
@@ -83,7 +88,9 @@ static class Costruttore {
         var edificio = qui?.t == "e" ? qui : altro?.t == "e" ? altro : null;
         var tile = edificio == null ? Tile.Muro : edificio.v == 1 ? Tile.FacciataRosa : Tile.FacciataOcra;
         // nascosti solo i lati dei pilastri delle colonne; i lati della rampa della scalinata restano in pietra
-        s.SetFaceTexture(f, qui?.h == true && qui.t != "r" ? TextureArea.None : Area(texPav, tile));
+        // settori nascosti (pilastri sotto i modelli): invisibili, tranne le facce che danno su un interno (sala della torre)
+        bool versoInterno = altro != null && altro.ct > 0;
+        s.SetFaceTexture(f, qui?.h == true && !versoInterno ? TextureArea.None : Area(texPav, versoInterno ? Tile.Muro : tile)); // anche i fianchi delle rampe: li copre il modello (niente sfarfallio)
       }
     }
 
@@ -95,22 +102,22 @@ static class Costruttore {
     for (int sr = 0; sr < nS; sr++) for (int sc = 0; sc < nS; sc++) {
       string nome = $"{(char)('A' + sr)}{sc + 1}";
       bool haMare = false;
-      for (int x = 1; x <= N; x++) for (int z = 1; z <= N; z++) haMare |= C(sr, sc, x, z)?.t == "m";
-      var st = new Room(lv, L, L, ambiente, "Brindisi " + nome, soff);
-      st.Position = new VectorInt3(sc * N, 0, (nS - 1 - sr) * N);
+      for (int x = 1; x <= NX; x++) for (int z = 1; z <= NZ; z++) haMare |= C(sr, sc, x, z)?.t == "m";
+      var st = new Room(lv, LX, LZ, ambiente, "Brindisi " + nome, soff);
+      st.Position = new VectorInt3(0, 0, 0); // stanza unica
       st.Properties.FlagOutside = true; st.Properties.FlagHorizon = true; st.Properties.AmbientLight = ambiente;
       // 1) geometria: pavimenti e soffitti di tutti i settori
-      for (int x = 1; x <= N; x++) for (int z = 1; z <= N; z++) {
+      for (int x = 1; x <= NX; x++) for (int z = 1; z <= NZ; z++) {
         var s = st.Sectors[x, z]; var c = C(sr, sc, x, z);
         if (c == null) { s.Type = SectorType.Wall; continue; }
         Piano(s, c.t == "m" ? new[] { 0, 0, 0, 0 } : c.a ?? new[] { c.k, c.k, c.k, c.k });
-        Cielo(s, soff);
+        Cielo(s, c.ct > 0 ? c.ct * CLICK : soff);
       }
       // 1b) settori di bordo (sovrapposti alla stanza vicina): stesse altezze del settore vero che rappresentano,
       //     così sul confine tra stanze non nascono muri o dislivelli finti
-      for (int x = 0; x < L; x++) for (int z = 0; z < L; z++) {
-        bool bordo = x == 0 || x == L - 1 || z == 0 || z == L - 1;
-        bool angolo = (x == 0 || x == L - 1) && (z == 0 || z == L - 1);
+      for (int x = 0; x < LX; x++) for (int z = 0; z < LZ; z++) {
+        bool bordo = x == 0 || x == LX - 1 || z == 0 || z == LZ - 1;
+        bool angolo = (x == 0 || x == LX - 1) && (z == 0 || z == LZ - 1);
         if (!bordo || angolo) continue;
         var c = C(sr, sc, x, z); if (c == null) continue;
         var s = st.Sectors[x, z];
@@ -119,35 +126,36 @@ static class Costruttore {
       }
       // 2) texture: prima si costruisce la geometria, altrimenti Tomb Editor scarta la texture dei muri
       st.BuildGeometry(false);
-      for (int x = 0; x < L; x++) for (int z = 0; z < L; z++) {
+      for (int x = 0; x < LX; x++) for (int z = 0; z < LZ; z++) {
         var s = st.Sectors[x, z]; int xx = x, zz = z;
-        bool interno = x >= 1 && x <= N && z >= 1 && z <= N;
+        bool interno = x >= 1 && x <= NX && z >= 1 && z <= NZ;
         var c = interno ? C(sr, sc, x, z) : null;
         if (!interno || c == null) { foreach (var f in facce) s.SetFaceTexture(f, TextureArea.None); continue; } // bordi: invisibili, si vede il cielo
         Pareti(s, c, (dx, dz) => C(sr, sc, xx + dx, zz + dz));
         Tile pav = c.t switch { "m" => Tile.Banchina, "e" => Tile.Tetto, "w" => Tile.Banchina, "r" => Tile.Gradino, _ => Tile.Lastricato };
         Pavimento(s, c.h ? TextureArea.None : Area(texPav, pav));
+        if (c.ct > 0) { s.SetFaceTexture(SectorFace.Ceiling, Area(texPav, Tile.Pietra)); s.SetFaceTexture(SectorFace.Ceiling_Triangle2, Area(texPav, Tile.Pietra)); }
       }
       lv.AssignRoomToFree(st); terra[sr, sc] = st;
-      st.AddObject(lv, Sole(new Vector3(L * 512f, soff - CLICK, L * 512f)));
+      st.AddObject(lv, Sole(new Vector3(LX * 512f, soff - CLICK, LZ * 512f)));
 
       if (haMare) {
-        var w = new Room(lv, L, L, ambiente, "Mare " + nome, ACQUA * CLICK);
-        w.Position = new VectorInt3(sc * N, -ACQUA * CLICK, (nS - 1 - sr) * N);
+        var w = new Room(lv, LX, LZ, ambiente, "Mare " + nome, ACQUA * CLICK);
+        w.Position = new VectorInt3(0, -ACQUA * CLICK, 0);
         w.Properties.Type = RoomType.Water; w.Properties.AmbientLight = new Vector3(0.5f, 0.5f, 0.55f);
-        for (int x = 1; x <= N; x++) for (int z = 1; z <= N; z++) {
+        for (int x = 1; x <= NX; x++) for (int z = 1; z <= NZ; z++) {
           var s = w.Sectors[x, z];
           if (C(sr, sc, x, z)?.t != "m") { s.Type = SectorType.Wall; continue; }
           Piano(s, new[] { 0, 0, 0, 0 }); Cielo(s, ACQUA * CLICK);
         }
         w.BuildGeometry(false);
-        for (int x = 0; x < L; x++) for (int z = 0; z < L; z++) {
+        for (int x = 0; x < LX; x++) for (int z = 0; z < LZ; z++) {
           var s = w.Sectors[x, z];
           foreach (var f in facce) s.SetFaceTexture(f, Area(texPav, Tile.Muro));
-          if (x >= 1 && x <= N && z >= 1 && z <= N && C(sr, sc, x, z)?.t == "m") Pavimento(s, Area(texPav, Tile.Fondale));
+          if (x >= 1 && x <= NX && z >= 1 && z <= NZ && C(sr, sc, x, z)?.t == "m") Pavimento(s, Area(texPav, Tile.Fondale));
         }
         lv.AssignRoomToFree(w); mare[sr, sc] = w;
-        w.AddObject(lv, Sole(new Vector3(L * 512f, ACQUA * CLICK - 64, L * 512f)));
+        w.AddObject(lv, Sole(new Vector3(LX * 512f, ACQUA * CLICK - 64, LZ * 512f)));
         foreach (var rect in Rettangoli((x, z) => C(sr, sc, x, z)?.t == "m")) st.AddObject(lv, new PortalInstance(rect, PortalDirection.Floor, w));
       }
     }
@@ -155,7 +163,7 @@ static class Costruttore {
     int avvisi = 0;
     void Collega(Room a, Room b, bool est) {
       if (a == null || b == null) return;
-      var area = est ? new RectangleInt2(L - 1, 1, L - 1, N) : new RectangleInt2(1, L - 1, N, L - 1);
+      var area = est ? new RectangleInt2(LX - 1, 1, LX - 1, NZ) : new RectangleInt2(1, LZ - 1, NX, LZ - 1);
       try { a.AddObject(lv, new PortalInstance(area, est ? PortalDirection.WallPositiveX : PortalDirection.WallPositiveZ, b)); }
       catch (Exception ex) { avvisi++; Console.WriteLine($"Avviso portale {a.Name} -> {b.Name}: {ex.Message.Split('\n')[0]}"); }
     }
@@ -179,7 +187,7 @@ static class Costruttore {
           var obj = Path.Combine(dirMod, nomeM + ".obj");
           Modelli.Scrivi(nomeM, obj);
           geo = new ImportedGeometry();
-          bool colori = nomeM.StartsWith("colonna"); // le colonne portano la loro ombreggiatura nei vertici
+          bool colori = nomeM.StartsWith("colonna") || nomeM == "monumento"; // ombreggiatura nei vertici
           var info = new ImportedGeometryInfo(obj, new TombLib.GeometryIO.IOGeometrySettings { Scale = 1f, UseVertexColor = colori });
           try { geo.Update(lv.Settings, new Dictionary<string, Texture>(), info); }
           catch (Exception ex) { Console.WriteLine("Avviso modello " + nomeM + ": " + ex.GetType().Name + " " + ex.Message.Split('\n')[0]); }
@@ -187,11 +195,12 @@ static class Costruttore {
           cache[nomeM] = geo;
           Console.WriteLine("Modello " + nomeM + ": " + (geo.LoadException == null ? "caricato" : "errore " + geo.LoadException.Message) + ", percorso " + geo.Info.Path);
         }
-        int sr = r / N, sc = c / N, lx = c % N + 1, lz = N - (r % N);
-        float pz = bordoNord ? (lz + 1) * 1024f : lz * 1024f + 512f;
+        int sr = 0, sc = 0, lx = c + 1, lz = NZ - r;
+        bool bordoSud = m.TryGetProperty("bordoSud", out var bsu) && bsu.GetBoolean();
+        float pz = bordoNord ? (lz + 1) * 1024f : bordoSud ? lz * 1024f : lz * 1024f + 512f;
         float px = bordoOvest ? lx * 1024f : lx * 1024f + 512f;
         var ist = new ImportedGeometryInstance { Model = geo, Position = new Vector3(px, y * CLICK, pz) };
-        ist.LightingModel = nomeM.StartsWith("colonna") ? ImportedGeometryLightingModel.VertexColors : ImportedGeometryLightingModel.CalculateFromLightsInRoom;
+        ist.LightingModel = nomeM.StartsWith("colonna") || nomeM == "monumento" ? ImportedGeometryLightingModel.VertexColors : ImportedGeometryLightingModel.CalculateFromLightsInRoom;
         terra[sr, sc].AddObject(lv, ist);
         if (nomeM == "lampione") { // luce calda accesa: è il tramonto
           var luce = new LightInstance(LightType.Point) { Color = new Vector3(1.0f, 0.78f, 0.5f), Intensity = 0.9f, InnerRange = 1.2f, OuterRange = 4.5f };
@@ -209,7 +218,7 @@ static class Costruttore {
       int totale = 0;
       for (int sr = 0; sr < nS; sr++) for (int sc = 0; sc < nS; sc++) {
         var bordi = new List<Facciate.Bordo>();
-        for (int x = 1; x <= N; x++) for (int z = 1; z <= N; z++) {
+        for (int x = 1; x <= NX; x++) for (int z = 1; z <= NZ; z++) {
           var c = C(sr, sc, x, z);
           if (c?.t != "e") continue;
           foreach (var (dx, dz) in new[] { (0, 1), (0, -1), (1, 0), (-1, 0) }) {
@@ -217,14 +226,14 @@ static class Costruttore {
             if (v == null || v.t == "e") continue;
             int base0 = v.t == "m" ? 0 : (v.a?.Min() ?? v.k);
             if (c.k - base0 < 3) continue;
-            int indice = dz != 0 ? (sc * N + x) : (sr * N + (N - z));
+            int indice = dz != 0 ? x : (NZ - z);
             bordi.Add(new Facciate.Bordo(x, z, dx, dz, base0 * CLICK, c.k * CLICK, c.v, indice));
           }
         }
         if (bordi.Count == 0) continue;
         string nomeF = $"facciate_{(char)('A' + sr)}{sc + 1}";
         var obj = Path.Combine(dirFac, nomeF + ".obj");
-        var centro = new Vector3((N / 2 + 1) * 1024f, 0, (N / 2 + 1) * 1024f); // ancora del modello: centro della stanza, non nel muro di bordo
+        var centro = new Vector3((NX / 2 + 1) * 1024f, 0, (NZ / 2 + 1) * 1024f); // ancora del modello: centro della stanza, non nel muro di bordo
         int quad = Facciate.Scrivi(bordi, obj, centro);
         totale += quad;
         var geo = new ImportedGeometry();
@@ -244,7 +253,7 @@ static class Costruttore {
     if (g.TryGetProperty("oggetti", out var ogg))
       foreach (var o in ogg.EnumerateArray()) {
         int r = o.GetProperty("r").GetInt32(), c = o.GetProperty("c").GetInt32(), y = o.GetProperty("y").GetInt32();
-        int sr = r / N, sc = c / N, lx = c % N + 1, lz = N - (r % N);
+        int sr = 0, sc = 0, lx = c + 1, lz = NZ - r;
         var item = new MoveableInstance { WadObjectId = new TombLib.Wad.WadMoveableId((uint)o.GetProperty("tipo").GetInt32()) };
         item.Position = new Vector3(lx * 1024 + 512, y * CLICK, lz * 1024 + 512);
         var rotY = item.GetType().GetProperty("RotationY");
@@ -256,11 +265,12 @@ static class Costruttore {
     if (giocatore != null) {
       int br, bc;
       if (g.TryGetProperty("partenza", out var pz)) { br = pz.GetProperty("r").GetInt32(); bc = pz.GetProperty("c").GetInt32(); }
-      else { br = lato / 2; bc = lato / 2; }
-      int sr = br / N, sc = bc / N, lx = bc % N + 1, lz = N - (br % N);
+      else { br = latoZ / 2; bc = latoX / 2; }
+      int sr = 0, sc = 0, lx = bc + 1, lz = NZ - br;
       giocatore.Position = new Vector3(lx * 1024 + 512, Quota(S[br][bc]) * CLICK, lz * 1024 + 512);
       var rot = giocatore.GetType().GetProperty("RotationY");
-      if (rot != null && rot.CanWrite) rot.SetValue(giocatore, 180f); // guarda verso sud
+      float rotPart = g.TryGetProperty("partenza", out var pp) && pp.TryGetProperty("rot", out var pr) ? (float)pr.GetDouble() : 180f;
+      if (rot != null && rot.CanWrite) rot.SetValue(giocatore, rotPart); // 180 = verso sud, 0 = verso nord
       terra[sr, sc].AddObject(lv, giocatore);
       Console.WriteLine($"Partenza in {terra[sr, sc].Name}, settore [{lx}, {lz}], quota {Quota(S[br][bc]) * 0.5} m");
     }
@@ -274,7 +284,7 @@ static class Costruttore {
     int muriSenza = 0, muriTot = 0;
     foreach (var r in l2.ExistingRooms.Where(r => r.Properties.Type != RoomType.Water)) {
       r.BuildGeometry(false);
-      for (int x = 1; x <= N; x++) for (int z = 1; z <= N; z++)
+      for (int x = 1; x <= NX; x++) for (int z = 1; z <= NZ; z++)
         foreach (var kv in r.RoomGeometry.VertexRangeLookup) { }
     }
     foreach (var r in l2.ExistingRooms.Where(r => r.Properties.Type != RoomType.Water)) {
@@ -283,7 +293,7 @@ static class Costruttore {
         var face = kv.Key.GetType().GetField("Face")?.GetValue(kv.Key) ?? kv.Key.GetType().GetProperty("Face")?.GetValue(kv.Key);
         var pos = kv.Key.GetType().GetField("Position")?.GetValue(kv.Key) ?? kv.Key.GetType().GetProperty("Position")?.GetValue(kv.Key);
         if (face == null || !face.ToString().StartsWith("Wall_")) continue;
-        var p = (VectorInt2)pos; if (p.X < 1 || p.X > N || p.Y < 1 || p.Y > N) continue;
+        var p = (VectorInt2)pos; if (p.X < 1 || p.X > NX || p.Y < 1 || p.Y > NZ) continue;
         var vr = kv.Value; int st0 = (int)vr.GetType().GetField("Start").GetValue(vr);
         muriTot++; if (geo.TriangleTextureAreas[st0 / 3].Texture == null) muriSenza++;
       }
@@ -386,11 +396,11 @@ static class Costruttore {
   }
 
   static IEnumerable<RectangleInt2> Rettangoli(Func<int, int, bool> pieno) {
-    var usato = new bool[L, L];
-    for (int z = 1; z <= N; z++) for (int x = 1; x <= N; x++) {
+    var usato = new bool[LX, LZ];
+    for (int z = 1; z <= NZ; z++) for (int x = 1; x <= NX; x++) {
       if (usato[x, z] || !pieno(x, z)) continue;
-      int x1 = x; while (x1 + 1 <= N && pieno(x1 + 1, z) && !usato[x1 + 1, z]) x1++;
-      int z1 = z; while (z1 + 1 <= N && Enumerable.Range(x, x1 - x + 1).All(xx => pieno(xx, z1 + 1) && !usato[xx, z1 + 1])) z1++;
+      int x1 = x; while (x1 + 1 <= NX && pieno(x1 + 1, z) && !usato[x1 + 1, z]) x1++;
+      int z1 = z; while (z1 + 1 <= NZ && Enumerable.Range(x, x1 - x + 1).All(xx => pieno(xx, z1 + 1) && !usato[xx, z1 + 1])) z1++;
       for (int xx = x; xx <= x1; xx++) for (int zz = z; zz <= z1; zz++) usato[xx, zz] = true;
       yield return new RectangleInt2(x, z, x1, z1);
     }
