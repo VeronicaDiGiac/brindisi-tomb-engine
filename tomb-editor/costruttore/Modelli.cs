@@ -13,11 +13,13 @@ static class Modelli {
     public List<Vector3> V = new(); public List<Vector2> T = new(); public List<int[]> F = new();
     public List<float> Luce = new();
     public bool Ombreggia; // se vero, ogni vertice riceve un valore di luce calcolato qui
+    public float? LuceForzata; // se impostata, le facce aggiunte ora prendono questo valore (es. fondo scuro di un arco)
     public float Contrasto = 0.68f, Base = 0.42f, Scala = 1f; // luce = (Base + Contrasto * sole) * Scala
     static readonly Vector3 Sole = Vector3.Normalize(new Vector3(-0.55f, 0.42f, -0.72f)); // sole basso da sud-ovest
     void Colora(Vector3 a, Vector3 b, Vector3 d, params Vector3[] punti) {
       var n = Vector3.Cross(b - a, d - a); n = n.LengthSquared() > 0 ? Vector3.Normalize(n) : Vector3.UnitY;
       float diretta = Math.Max(0, Vector3.Dot(n, Sole));
+      if (LuceForzata.HasValue) { foreach (var _ in punti) Luce.Add(LuceForzata.Value); return; }
       foreach (var p in punti) {
         float contatto = p.Y < 1.2f ? 0.72f + 0.28f * Math.Clamp(p.Y / 1.2f, 0, 1) : 1f;   // base più scura
         if (n.Y < -0.5f) contatto *= 0.7f;                                                  // facce rivolte in basso
@@ -25,11 +27,13 @@ static class Modelli {
       }
     }
     public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) {
+      if (Corteccia) { QuadUV(a, b, c, d, 0.82f, 0.05f, 0.97f, 0.95f); return; }
       if (Ombreggia) Colora(a, b, d, a, b, c, d);
       int i = V.Count; V.AddRange(new[] { a * s, b * s, c * s, d * s });
       int t = T.Count; T.AddRange(new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
       F.Add(new[] { i, i + 1, i + 2, i + 3, t, t + 1, t + 2, t + 3 });
     }
+    public bool Corteccia; // se vero, Quad usa la striscia di corteccia a destra dell'immagine
     public void QuadUV(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float v0, float u1, float v1) {
       if (Ombreggia) Colora(a, b, d, a, b, c, d);
       int i = V.Count; V.AddRange(new[] { a * s, b * s, c * s, d * s });
@@ -58,7 +62,7 @@ static class Modelli {
       }
       BoxR(cx - 0.03f, 0f, cz - 0.03f, cx + 0.03f, yCima, cz + 0.03f, 0); // palo
     }
-    (float u0, float v0, float u1, float v1) Reg(int r) { float u0 = (r % 4) * 0.25f + 0.02f, v0 = 1 - ((r / 4) * 0.25f + 0.23f); return (u0, v0, u0 + 0.21f, v0 + 0.21f); }
+    (float u0, float v0, float u1, float v1) Reg(int r) { if (r < 0) return (0.02f, 0.02f, 0.78f, 0.98f); float u0 = (r % 4) * 0.25f + 0.02f, v0 = 1 - ((r / 4) * 0.25f + 0.23f); return (u0, v0, u0 + 0.21f, v0 + 0.21f); }
     public void TroncoR(float y0, float y1, float r0, float r1, int n, int r) {
       var (u0, v0, u1, v1) = Reg(r);
       Vector3 P(float rr, float y, int i) { double a = 2 * Math.PI * i / n; return new(rr * (float)Math.Cos(a), y, rr * (float)Math.Sin(a)); }
@@ -396,30 +400,163 @@ static class Modelli {
         }
         break;
       }
-      case "loggia": { // quattro archi a tutto sesto addossati al fronte del bastione; origine al centro, fronte del muro a z = 0
+      case "arcata_grande": { // tre archi grandi alle estremità del muro: vani di 2 settori, alti 14 m, profondi 2 settori, porta in fondo
+        // origine: centro del fronte (lato sud) a livello del piazzale; la riga dei pilastri è fatta dai settori del bastione
         m = new Mesh(METRO) { Texture = "tufo.png", Ombreggia = true, Base = 0.8f, Contrasto = 0.12f, Scala = 0.5f };
-        const int archi = 4; const float luce = 2.0f, pil = 0.9f, imposta = 4.2f, sporgenza = 0.9f;
-        float largTot = archi * luce + (archi + 1) * pil, x0 = -largTot / 2, alto = imposta + luce / 2 + 1.4f, zf = -sporgenza;
-        for (int k = 0; k <= archi; k++) {                                             // pilastri
-          float xa = x0 + k * (luce + pil);
-          m.Sporgenza(xa, xa + pil, 0, imposta, 0, zf);
-        }
-        for (int k = 0; k < archi; k++) {                                              // archi e riempimento sopra
-          float xa = x0 + pil + k * (luce + pil), xc = xa + luce / 2, r = luce / 2;
-          const int seg = 6;
+        const float S = 2.354f, HV = 24 * 256f / 435f, YT = 40 * 256f / 435f, prof = 2 * S, zf = -0.06f;
+        float r = S;                                       // raggio dell'arco = mezza larghezza del vano (2 settori)
+        float[] centri = { -3 * S, 0, 3 * S };            // pilastro, vano, vano, pilastro... centri dei vani
+        foreach (var xc in centri) {
+          float imposta = HV - r;
+          const int seg = 10;
           for (int s = 0; s < seg; s++) {
             double a0 = Math.PI * s / seg, a1 = Math.PI * (s + 1) / seg;
             var p0 = new Vector2(xc + r * (float)Math.Cos(a0), imposta + r * (float)Math.Sin(a0));
             var p1 = new Vector2(xc + r * (float)Math.Cos(a1), imposta + r * (float)Math.Sin(a1));
-            // pennacchio: dall'arco fino alla trabeazione (fronte, normale -Z)
-            m.Quad(new(p0.X, p0.Y, zf), new(p1.X, p1.Y, zf), new(p1.X, alto, zf), new(p0.X, alto, zf));
-            // intradosso dell'arco (rivolto verso il basso, dentro il vano)
-            m.Quad(new(p1.X, p1.Y, zf), new(p0.X, p0.Y, zf), new(p0.X, p0.Y, 0), new(p1.X, p1.Y, 0));
+            m.Quad(new(p0.X, p0.Y, zf), new(p1.X, p1.Y, zf), new(p1.X, HV, zf), new(p0.X, HV, zf));          // pennacchio sul fronte
+            m.Quad(new(p1.X, p1.Y, zf), new(p0.X, p0.Y, zf), new(p0.X, p0.Y, prof), new(p1.X, p1.Y, prof));  // intradosso, per tutta la profondità
           }
-          m.Quad(new(xa + luce, imposta, zf), new(xa + luce, alto, zf), new(xa + luce, alto, zf), new(xa + luce, imposta, zf)); // chiusura
+          // archivolto in rilievo intorno all'arco
+          for (int s = 0; s < seg; s++) {
+            double a0 = Math.PI * s / seg, a1 = Math.PI * (s + 1) / seg; float r2 = r + 0.45f;
+            var q0 = new Vector3(xc + r * (float)Math.Cos(a0), imposta + r * (float)Math.Sin(a0), zf - 0.25f);
+            var q1 = new Vector3(xc + r * (float)Math.Cos(a1), imposta + r * (float)Math.Sin(a1), zf - 0.25f);
+            var e0 = new Vector3(xc + r2 * (float)Math.Cos(a0), imposta + r2 * (float)Math.Sin(a0), zf - 0.25f);
+            var e1 = new Vector3(xc + r2 * (float)Math.Cos(a1), imposta + r2 * (float)Math.Sin(a1), zf - 0.25f);
+            m.Quad(e0, e1, q1, q0);
+          }
+          // porta in fondo al vano (scura) con cornice
+          float zp = prof - 0.06f;
+          m.LuceForzata = 0.12f;
+          m.Quad(new(xc + 1.2f, 0, zp), new(xc - 1.2f, 0, zp), new(xc - 1.2f, 4.2f, zp), new(xc + 1.2f, 4.2f, zp));
+          m.LuceForzata = null;
+          m.Sporgenza(xc - 1.6f, xc - 1.2f, 0, 4.6f, zp, zp - 0.3f);
+          m.Sporgenza(xc + 1.2f, xc + 1.6f, 0, 4.6f, zp, zp - 0.3f);
+          m.Sporgenza(xc - 1.6f, xc + 1.6f, 4.2f, 4.8f, zp, zp - 0.3f);
+          // muro pieno sopra l'arco, dal vertice fino alla terrazza (fronte, verso sud)
+          m.Banda(y => new(xc + r, y, zf), y => new(xc - r, y, zf), HV, YT);
+          // copertura sopra il vano, a livello della terrazza (chiude la terrazza sopra gli archi)
+          m.Quad(new(xc - r, YT, prof), new(xc + r, YT, prof), new(xc + r, YT, 0), new(xc - r, YT, 0));
         }
-        m.Sporgenza(x0 - 0.2f, -x0 + 0.2f, alto, alto + 0.6f, 0, zf - 0.2f);             // trabeazione
-        m.Sporgenza(x0, -x0, alto + 0.6f, alto + 1.4f, 0, zf + 0.3f);                    // parapetto
+        break;
+      }
+      case "belvedere": { // pilone squadrato in cima alla scala, più alto della terrazza, con parapetto sopra (affaccio)
+        m = new Mesh(METRO) { Texture = "tufo.png", Ombreggia = true, Base = 0.8f, Contrasto = 0.12f, Scala = 0.5f };
+        const float h = 1.6f;
+        // il corpo del pilone è fatto dai settori; qui solo cornice e parapetto in cima (origine sul piano del pilone)
+        m.Box(-2.5f, -0.5f, -2.5f, 2.5f, 0f, 2.5f);                       // cornice sporgente
+        m.Sporgenza(-2.3f, 2.3f, 0, h, -2.1f, -2.3f);                     // parapetto sud
+        m.Box(-2.3f, 0, 2.1f, 2.3f, h, 2.3f);                             // parapetto nord
+        m.Box(-2.3f, 0, -2.1f, -2.1f, h, 2.1f);                           // parapetto ovest
+        m.Box(2.1f, 0, -2.1f, 2.3f, h, 2.1f);                             // parapetto est
+        break;
+      }
+      case "siepe": { // siepe potata squadrata: 2 settori di lunghezza (lungo Z), 1,1 m di altezza
+        m = new Mesh(METRO) { Texture = "siepe.png" };
+        const float L = 2.354f, h = 1.1f, s = 0.45f;
+        m.Box(-s, 0, -L, s, h, L);
+        m.Box(-s - 0.05f, h - 0.08f, -L, s + 0.05f, h + 0.05f, L);  // bordo superiore potato
+        break;
+      }
+      case "albero_potato": { // albero potato a sfera su tronco dritto, con vaso di pietra
+        m = new Mesh(METRO) { Texture = "siepe.png" };
+        m.Box(-0.45f, 0, -0.45f, 0.45f, 0.6f, 0.45f);               // vaso
+        m.Box(-0.09f, 0.6f, -0.09f, 0.09f, 2.4f, 0.09f);            // tronco
+        m.Disco(new Vector3(0, 2.0f, 0), 0.95f, 0.35f, -1, 10);     // sfera a tre strati
+        m.Disco(new Vector3(0, 2.35f, 0), 1.15f, 0.55f, -1, 10);
+        m.Disco(new Vector3(0, 2.9f, 0), 0.9f, 0.35f, -1, 10);
+        break;
+      }
+      case "autunno_arancio":
+      case "autunno_rosso":
+      case "autunno_oro": { // albero caducifoglio in autunno: tronco, rami e chioma a nuvole di foglie colorate
+        string tinta = nome.Substring(8);
+        m = new Mesh(METRO) { Texture = "autunno_" + tinta + ".png" };
+        float h = tinta == "rosso" ? 8.5f : tinta == "oro" ? 11.5f : 10f;          // altezze diverse
+        float lat = tinta == "oro" ? 3.0f : 3.6f;
+        var cima = new Vector3(0.3f, h * 0.62f, 0.2f);
+        // tronco e rami con la texture "corteccia" (ultima colonna dell'immagine)
+        m.Corteccia = true;
+        m.Box(-0.22f, 0, -0.22f, 0.22f, h * 0.55f, 0.22f);
+        m.Box(-0.15f, h * 0.45f, -1.2f, 0.15f, h * 0.65f, -0.1f);
+        m.Box(0.1f, h * 0.5f, -0.15f, 1.3f, h * 0.68f, 0.15f);
+        m.Corteccia = false;
+        var rnd = new Random(tinta.Length * 31 + (int)h);
+        for (int k = 0; k < 7; k++) {                                                     // nuvole di foglie
+          float a = (float)(2 * Math.PI * k / 7 + rnd.NextDouble() * 0.5), d = k == 0 ? 0 : lat * 0.55f;
+          float r = lat * (0.62f + (float)rnd.NextDouble() * 0.25f);
+          m.Disco(cima + new Vector3(d * MathF.Cos(a), (float)rnd.NextDouble() * h * 0.18f, d * MathF.Sin(a)), r, r * 0.95f, -1, 9);
+        }
+        m.Disco(cima + new Vector3(0, h * 0.26f, 0), lat * 0.7f, lat * 0.6f, -1, 9);       // cima della chioma
+        // foglie cadute a terra
+        for (int k = 0; k < 6; k++) {
+          float a = (float)(2 * Math.PI * k / 6), rr = lat * 0.9f;
+          var c0 = new Vector3(0, 0.03f, 0);
+          var p0 = new Vector3(rr * MathF.Cos(a), 0.03f, rr * MathF.Sin(a)); var p1 = new Vector3(rr * MathF.Cos(a + MathF.PI / 3), 0.03f, rr * MathF.Sin(a + MathF.PI / 3));
+          m.QuadUV(c0, p1, p0, p0, 0.05f, 0.05f, 0.6f, 0.6f);
+        }
+        break;
+      }
+      case "pino_grande": { // pino domestico grande, chioma larga a ombrello in più strati
+        m = new Mesh(METRO) { Texture = "arredo.png" };
+        var cima = new Vector3(0.8f, 12.5f, 0.3f);
+        m.Trave(new(0, 0, 0), new(0.3f, 6.5f, 0.1f), 0.65f, 8);
+        m.Trave(new(0.3f, 6.5f, 0.1f), cima, 0.5f, 8);
+        m.Trave(new(0.4f, 9f, 0.15f), new(-2.2f, 11.6f, -0.8f), 0.3f, 8);
+        m.Trave(new(0.5f, 9.5f, 0.2f), new(2.8f, 11.8f, 1.0f), 0.3f, 8);
+        m.Disco(cima + new Vector3(0, -0.6f, 0), 5.6f, 1.6f, 9, 14);
+        m.Disco(cima + new Vector3(-0.4f, 0.9f, 0.2f), 4.2f, 1.2f, 9, 12);
+        m.Disco(new Vector3(-2.6f, 11.1f, -0.9f), 3.2f, 1.2f, 9, 10);
+        m.Disco(new Vector3(3.2f, 11.3f, 1.1f), 3.0f, 1.1f, 9, 10);
+        break;
+      }
+      case "leccio": { // albero tondeggiante, chioma fitta
+        m = new Mesh(METRO) { Texture = "arredo.png" };
+        m.Trave(new(0, 0, 0), new(0.2f, 3.2f, 0), 0.45f, 8);
+        float[][] palle = { new[] { 0f, 4.2f, 0f, 3.0f }, new[] { -1.6f, 4.8f, 0.6f, 2.3f }, new[] { 1.5f, 4.6f, -0.5f, 2.4f }, new[] { 0.2f, 6.0f, 0.1f, 2.4f } };
+        foreach (var p in palle) m.Disco(new Vector3(p[0], p[1] - p[3] * 0.45f, p[2]), p[3], p[3] * 0.9f, 9, 10);
+        break;
+      }
+      case "loggia":    // quattro archi grandi, fondo dei vani in ombra
+      case "arcate": {  // sei arcate cieche sul muro del bastione
+        m = new Mesh(METRO) { Texture = "tufo.png", Ombreggia = true, Base = 0.8f, Contrasto = 0.12f, Scala = 0.5f };
+        bool loggia = nome == "loggia";
+        int archi = loggia ? 4 : 6; float luce = loggia ? 2.6f : 2.2f, pil = loggia ? 1.1f : 0.9f, imposta = loggia ? 5.4f : 4.4f, sporgenza = loggia ? 1.2f : 0.6f;
+        float largTot = archi * luce + (archi + 1) * pil, x0 = -largTot / 2, alto = imposta + luce / 2 + 1.6f, zf = -sporgenza;
+        for (int k = 0; k <= archi; k++) { float xa = x0 + k * (luce + pil); m.Sporgenza(xa, xa + pil, 0, imposta, 0, zf); }   // pilastri
+        for (int k = 0; k < archi; k++) {
+          float xa = x0 + pil + k * (luce + pil), xc = xa + luce / 2, r = luce / 2;
+          const int seg = 8;
+          for (int s = 0; s < seg; s++) {
+            double a0 = Math.PI * s / seg, a1 = Math.PI * (s + 1) / seg;
+            var p0 = new Vector2(xc + r * (float)Math.Cos(a0), imposta + r * (float)Math.Sin(a0));
+            var p1 = new Vector2(xc + r * (float)Math.Cos(a1), imposta + r * (float)Math.Sin(a1));
+            m.Quad(new(p0.X, p0.Y, zf), new(p1.X, p1.Y, zf), new(p1.X, alto, zf), new(p0.X, alto, zf));    // pennacchio
+            m.Quad(new(p1.X, p1.Y, zf), new(p0.X, p0.Y, zf), new(p0.X, p0.Y, 0), new(p1.X, p1.Y, 0));      // intradosso
+          }
+          // fondo del vano: scuro, appena davanti al muro
+          m.LuceForzata = 0.14f;
+          float zv = -0.04f;
+          m.Quad(new(xa + luce, 0, zv), new(xa, 0, zv), new(xa, imposta, zv), new(xa + luce, imposta, zv));
+          for (int s = 0; s < seg; s++) {
+            double a0 = Math.PI * s / seg, a1 = Math.PI * (s + 1) / seg;
+            m.Quad(new(xc + r * (float)Math.Cos(a0), imposta + r * (float)Math.Sin(a0), zv), new(xc + r * (float)Math.Cos(a1), imposta + r * (float)Math.Sin(a1), zv),
+                   new(xc, imposta, zv), new(xc, imposta, zv));
+          }
+          m.LuceForzata = null;
+        }
+        m.Sporgenza(x0 - 0.25f, -x0 + 0.25f, alto, alto + 0.7f, 0, zf - 0.25f);          // trabeazione
+        if (loggia) m.Sporgenza(x0, -x0, alto + 0.7f, alto + 1.6f, 0, zf + 0.3f);         // parapetto
+        break;
+      }
+      case "oleandro": { // cespuglio di oleandro fiorito
+        m = new Mesh(METRO) { Texture = "oleandro.png" };
+        var rnd = new Random(7);
+        for (int k = 0; k < 5; k++) {
+          float a = (float)(2 * Math.PI * k / 5), d = 0.5f;
+          m.Disco(new Vector3(d * MathF.Cos(a), 0.2f + (k % 2) * 0.5f, d * MathF.Sin(a)), 0.9f + (float)rnd.NextDouble() * 0.3f, 1.2f, -1, 8);
+        }
+        m.Disco(new Vector3(0, 1.1f, 0), 0.8f, 1.0f, -1, 8);
         break;
       }
       case "pino": { // pino marittimo: tronco inclinato e chioma a ombrello
@@ -529,10 +666,48 @@ static class Modelli {
     DisegnaMarmo(Path.Combine(Path.GetDirectoryName(png), "marmo_colonna.png"));
     DisegnaArredo(Path.Combine(Path.GetDirectoryName(png), "arredo.png"));
     DisegnaTufo(Path.Combine(Path.GetDirectoryName(png), "tufo.png"));
+    DisegnaOleandro(Path.Combine(Path.GetDirectoryName(png), "oleandro.png"));
+    DisegnaSiepe(Path.Combine(Path.GetDirectoryName(png), "siepe.png"));
+    DisegnaAutunno(Path.Combine(Path.GetDirectoryName(png), "autunno_arancio.png"), Color.FromArgb(222, 118, 42), Color.FromArgb(190, 72, 30), Color.FromArgb(236, 170, 60));
+    DisegnaAutunno(Path.Combine(Path.GetDirectoryName(png), "autunno_rosso.png"), Color.FromArgb(176, 46, 34), Color.FromArgb(130, 30, 30), Color.FromArgb(214, 96, 46));
+    DisegnaAutunno(Path.Combine(Path.GetDirectoryName(png), "autunno_oro.png"), Color.FromArgb(226, 176, 54), Color.FromArgb(196, 130, 38), Color.FromArgb(244, 214, 98));
   }
 
   // marmo chiaro con venature grigie e un po' di usura (originale)
   // tufo/carparo: conci grandi color miele, fughe chiare, un po' di usura
+  static void DisegnaAutunno(string png, Color base_, Color scuro, Color chiaro) {
+    var rnd = new Random(png.Length * 13);
+    using var bmp = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+      Color c;
+      if (x >= 52) { int d = rnd.Next(-10, 11); c = Color.FromArgb(Math.Clamp(92 + d, 0, 255), Math.Clamp(70 + d, 0, 255), Math.Clamp(50 + d, 0, 255)); if (y % 7 == 0) c = Color.FromArgb(62, 46, 34); }
+      else { int p = rnd.Next(100); c = p < 20 ? scuro : p < 38 ? chiaro : base_; int d = rnd.Next(-12, 13); c = Color.FromArgb(Math.Clamp(c.R + d, 0, 255), Math.Clamp(c.G + d, 0, 255), Math.Clamp(c.B + d, 0, 255)); }
+      bmp.SetPixel(x, y, c);
+    }
+    bmp.Save(png, ImageFormat.Png);
+  }
+
+  static void DisegnaSiepe(string png) { // verde fitto di bosso, foglioline più chiare
+    var rnd = new Random(41);
+    using var bmp = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+      int d = rnd.Next(-16, 17); bool foglia = rnd.Next(100) < 18;
+      bmp.SetPixel(x, y, foglia ? Color.FromArgb(96 + d / 2, 140 + d / 2, 70) : Color.FromArgb(Math.Clamp(46 + d, 0, 255), Math.Clamp(84 + d, 0, 255), Math.Clamp(42 + d, 0, 255)));
+    }
+    bmp.Save(png, ImageFormat.Png);
+  }
+
+  static void DisegnaOleandro(string png) {
+    var rnd = new Random(31);
+    using var bmp = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+      int d = rnd.Next(-14, 15);
+      var c = rnd.Next(100) < 22 ? Color.FromArgb(232 + d / 2, 118 + d, 168 + d) : Color.FromArgb(Math.Clamp(58 + d, 0, 255), Math.Clamp(98 + d, 0, 255), Math.Clamp(52 + d, 0, 255));
+      bmp.SetPixel(x, y, c);
+    }
+    bmp.Save(png, ImageFormat.Png);
+  }
+
   static void DisegnaTufo(string png) {
     // tufo a mattoncini: conci piccoli (circa 30 x 60 cm), ognuno con un tono suo, fughe di malta scure e ben visibili
     var rnd = new Random(1933);

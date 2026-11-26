@@ -8,7 +8,7 @@ static class Facciate {
   public record Bordo(int x, int z, int dx, int dz, float y0, float y1, int variante, int indice);
 
   // regioni dell'atlante 4x4 (riquadri da 64 px)
-  enum R { Ocra, Rosa, Pietra, Vetro, Persiana, Ferro, Legno, Cornice }
+  enum R { Ocra, Rosa, Pietra, Vetro, Persiana, Ferro, Legno, Cornice, Bianco }
 
   class Mesh {
     public List<Vector3> V = new(); public List<Vector2> T = new(); public List<int[]> F = new();
@@ -43,7 +43,7 @@ static class Facciate {
       else if (b.dx == 1) { t = -Vector3.UnitZ; o = new((b.x + 1) * W, 0, (b.z + 1) * W); }
       else { t = Vector3.UnitZ; o = new(b.x * W, 0, b.z * W); }
       m.Telaio(o, t, n);
-      R intonaco = b.variante == 1 ? R.Rosa : R.Ocra;
+      R intonaco = b.variante == 1 ? R.Rosa : b.variante == 2 ? R.Bianco : R.Ocra;
       float h = b.y1 - b.y0, c = W / 2;
       const float D = 30f; // distacco del pannello dal muro della stanza (abbastanza da evitare lo sfarfallio)
       float terra = 4.5f * M, piano = 3.5f * M;
@@ -131,6 +131,7 @@ static class Facciate {
     Regione(R.Ferro, Color.FromArgb(52, 50, 48), 4, (x, y, s) => { if (x % 8 < 5 && y > 4 && y < 60) s(Color.FromArgb(150, 140, 120)); });
     Regione(R.Legno, Color.FromArgb(104, 68, 42), 8, (x, y, s) => { if (x % 16 < 2 || y % 21 < 2) s(Color.FromArgb(70, 44, 26)); });
     Regione(R.Cornice, Color.FromArgb(214, 200, 168), 5, (x, y, s) => { if (y < 4) s(Color.FromArgb(238, 228, 204)); });
+    Regione(R.Bianco, Color.FromArgb(238, 236, 230), 5);
     bmp.Save(png, ImageFormat.Png);
   }
 }

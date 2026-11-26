@@ -108,8 +108,15 @@ setN(38, 42, 28, 31, { t: 'w', k: 1 });
 for (const c0 of [8, 50]) setN(38, 38, c0, c0 + 1, { t: 'w', k: 1 });
 // bastione a esedra: centro arretrato, ali avanzate
 setN(0, FRONTE - 1, 8, 51, { t: 'w', k: BASTIONE });
-setN(0, FRONTE + 1, 8, 13, { t: 'w', k: BASTIONE });
-setN(0, FRONTE + 1, 46, 51, { t: 'w', k: BASTIONE });
+setN(0, FRONTE + 1, 4, 13, { t: 'w', k: BASTIONE });
+setN(0, FRONTE + 1, 46, 55, { t: 'w', k: BASTIONE });
+for (const c0 of [5, 8, 11, 47, 50, 53]) setN(FRONTE, FRONTE + 1, c0, c0 + 1, { t: 's', k: BANCHINA_N, ct: BANCHINA_N + 24 });
+// belvedere in cima alle scale, ai lati della torre: 5 click (circa 3 m) sopra la terrazza, Lara ci sale con salto e presa
+setN(FRONTE - 3, FRONTE - 1, 22, 24, { t: 'w', k: BASTIONE + 5 });
+setN(FRONTE - 3, FRONTE - 1, 35, 37, { t: 'w', k: BASTIONE + 5 });
+// palazzine bianche del Casale sul retro della terrazza: spuntano dietro pini e palme
+setN(0, 1, 8, 20, { t: 'e', k: BASTIONE + 14, v: 2 });
+setN(0, 1, 39, 51, { t: 'e', k: BASTIONE + 12, v: 2 });
 // scale laterali: rampa invisibile da 2 click per settore sotto il modello 3D (100 gradini)
 const LUNGA = SALITA / 2;      // 20 settori, circa 47 m
 for (const [c0, c1] of [[24, 26], [33, 35]])
@@ -125,7 +132,28 @@ const modelliNord = [
   { nome: 'memoriale', r: FRONTE + 13, c: 30, bordoOvest: true, y: BANCHINA_N },            // tra le due scale
   { nome: 'scala_laterale', r: FRONTE + LUNGA - 1, c: 25, bordoSud: true, y: BANCHINA_N },
   { nome: 'scala_laterale', r: FRONTE + LUNGA - 1, c: 34, bordoSud: true, y: BANCHINA_N },
-  { nome: 'loggia', r: FRONTE, c: 18, bordoNord: true, bordoOvest: true, y: BANCHINA_N },  // quattro archi sul fronte del bastione, a ovest
+  { nome: 'arcata_grande', r: FRONTE + 2, c: 9, bordoNord: true, bordoOvest: true, y: BANCHINA_N },   // tre archi all'estremità ovest
+  { nome: 'arcata_grande', r: FRONTE + 2, c: 51, bordoNord: true, bordoOvest: true, y: BANCHINA_N },  // tre archi all'estremità est
+  { nome: 'belvedere', r: FRONTE - 2, c: 23, y: BASTIONE + 5 }, { nome: 'belvedere', r: FRONTE - 2, c: 36, y: BASTIONE + 5 },
+  // giardino formale sul lato esterno delle scale: siepi potate lungo la base e alberi potati a sfera
+  ...[1, 3, 5, 7, 9, 11, 13, 15, 17].flatMap((i) => [
+    { nome: 'siepe', r: FRONTE + i, c: 23, bordoNord: true, y: BANCHINA_N },
+    { nome: 'siepe', r: FRONTE + i, c: 36, bordoNord: true, y: BANCHINA_N },
+  ]),
+  // (alberi potati a sfera rimossi su richiesta)
+  // boschetto autunnale ai due lati del piazzale (24 alberi, 12 per lato): libere scale, siepi, lastra e davanti degli archi
+  ...(() => {
+    const tinte = ['autunno_arancio', 'autunno_rosso', 'autunno_oro'];
+    const ovest = [[16, 15], [16, 19], [17, 12], [19, 17], [20, 14], [21, 20], [23, 11], [23, 16], [25, 19], [26, 13], [28, 17], [29, 10]];
+    const out = [];
+    ovest.forEach(([r, c], i) => {
+      out.push({ nome: tinte[i % 3], r, c, y: BANCHINA_N });
+      out.push({ nome: tinte[(i + 1) % 3], r, c: 59 - c, y: BANCHINA_N });   // specchio a est
+    });
+    return out;
+  })(),
+  { nome: 'oleandro', r: FRONTE, c: 15, y: BANCHINA_N }, { nome: 'oleandro', r: FRONTE, c: 18, y: BANCHINA_N },
+  { nome: 'oleandro', r: FRONTE, c: 41, y: BANCHINA_N }, { nome: 'oleandro', r: FRONTE, c: 44, y: BANCHINA_N },
   { nome: 'ancora_grande', r: FRONTE - 1, c: 23, y: BASTIONE }, { nome: 'ancora_grande', r: FRONTE - 1, c: 36, y: BASTIONE },
   { nome: 'palma', r: 2, c: 12, y: BASTIONE }, { nome: 'palma', r: 3, c: 21, y: BASTIONE },
   { nome: 'palma', r: 3, c: 38, y: BASTIONE }, { nome: 'palma', r: 2, c: 47, y: BASTIONE },

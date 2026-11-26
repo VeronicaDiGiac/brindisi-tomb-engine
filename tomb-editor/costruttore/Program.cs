@@ -90,6 +90,9 @@ static class Costruttore {
         // nascosti solo i lati dei pilastri delle colonne; i lati della rampa della scalinata restano in pietra
         // settori nascosti (pilastri sotto i modelli): invisibili, tranne le facce che danno su un interno (sala della torre)
         bool versoInterno = altro != null && altro.ct > 0;
+        // sopra un soffitto proprio (vani degli archi, porta della torre) il motore farebbe salire un muro fino al cielo: lo nascondiamo,
+        // il muro vero sopra l'arco o la porta è nel modello 3D
+        if (qui?.ct > 0 && (nome.Contains("WS") || nome.Contains("Ceiling"))) { s.SetFaceTexture(f, TextureArea.None); continue; }
         s.SetFaceTexture(f, qui?.h == true && !versoInterno ? TextureArea.None : Area(texPav, versoInterno ? Tile.Muro : tile)); // anche i fianchi delle rampe: li copre il modello (niente sfarfallio)
       }
     }
